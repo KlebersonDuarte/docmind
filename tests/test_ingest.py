@@ -1,3 +1,4 @@
+import psycopg
 import pytest
 
 from docmind import ollama
@@ -34,6 +35,20 @@ def test_failed_scan_preserves_previous_index(db, inputs):
     with pytest.raises(FileNotFoundError):
         ingest(db, "sample", {**inputs, "missing.md": path.with_name("missing.md")})
     assert snapshot(db, "sample") == before
+
+
+def test_failed_insert_restores_old_passages(db, inputs, monkeypatch):
+    ingest(db, "sample", inputs)
+    before = snapshot(db, "sample")
+    inputs["a.md"].write_text("Replacement", encoding="utf-8")
+    monkeypatch.setattr(ollama, "embed", lambda texts: [[1.0]])
+    with pytest.raises(psycopg.DataError):
+        ingest(db, "sample", inputs)
+    assert snapshot(db, "sample") == before
+    assert db.execute(
+        """SELECT content FROM chunks c JOIN documents d ON d.id = c.document_id
+           WHERE source = 'sample' AND relative_path = 'a.md' ORDER BY chunk_idx"""
+    ).fetchall() == [("First",), ("Second",)]
 
 
 def test_model_swap_aborts_before_write(db, inputs, monkeypatch):
