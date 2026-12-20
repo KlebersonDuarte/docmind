@@ -31,5 +31,5 @@ jobs:
         run: |
           python scripts/setup_secrets.py
           docker compose up -d --wait
-      - name: Verify database
-        run: uv run --locked pytest -q tests/test_database.py
+      - name: Verify ingestion and database
+        run: uv run --locked python -m pytest -q --ignore=tests/test_ollama.py
