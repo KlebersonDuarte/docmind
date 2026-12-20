@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install locked dependencies
+        run: |
+          python -m pip install uv==0.14.0
+          uv sync --locked
+      - name: Check code
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+      - name: Start local database
+        run: |
+          python scripts/setup_secrets.py
+          docker compose up -d --wait
+      - name: Verify database
+        run: uv run --locked pytest -q tests/test_database.py
