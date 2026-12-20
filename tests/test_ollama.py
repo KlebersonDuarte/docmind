@@ -3,7 +3,9 @@ import os
 
 import pytest
 
+from docmind.ingest import ingest, sample_files
 from docmind.ollama import embed, request
+from docmind.search import search
 
 pytestmark = pytest.mark.skipif(
     os.getenv("DOCMIND_TEST_OLLAMA") != "1", reason="Requires local Ollama models"
@@ -29,6 +31,18 @@ def test_real_embeddings_rank_software_passages(db):
     ).fetchone()
     assert near < far
     print(f"Cosine distances: relevant={near:.4f}, unrelated={far:.4f}")
+
+
+def test_real_search_matches_python_cosine(db):
+    ingest(db, "sample", sample_files())
+    question = "Quantas chamadas posso fazer por minuto?"
+    hits = search(db, question, top_k=3)
+    assert (hits[0].path, hits[0].index) == ("api-limits.md", 0)
+    query, passage = embed([question, f"{hits[0].heading}\n\n{hits[0].content}"])
+    expected = math.sumprod(query, passage) / (
+        math.hypot(*query) * math.hypot(*passage)
+    )
+    assert hits[0].similarity == pytest.approx(expected, abs=1e-5)
 
 
 def test_local_generation():
