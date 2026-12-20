@@ -59,11 +59,15 @@ def snapshot(db, source) -> dict[str, IndexState]:
     return {path: IndexState(*state) for path, *state in rows}
 
 
+def index_version(digest: str) -> str:
+    return f"{ollama.MODEL}@{digest}/markdown-v1-{MAX_CHARS}-{OVERLAP}"
+
+
 def ingest(db, source: str, files: dict[str, Path]) -> dict[str, int]:
     if not files:
         raise ValueError("Refusing an empty input set")
     digest = ollama.model_digest()
-    version = f"{ollama.MODEL}@{digest}/markdown-v1-{MAX_CHARS}-{OVERLAP}"
+    version = index_version(digest)
     previous = snapshot(db, source)
     changes = {}
     for name, path in files.items():

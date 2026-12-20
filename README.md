@@ -36,7 +36,7 @@ $env:DOCMIND_TEST_OLLAMA = "1"
 python -m uv run --locked python -m pytest -q -rs
 ```
 
-Tests cover the database, Markdown splitting, model validation, rollback and vault selection. Database tests run inside transactions that roll back. Two opt-in checks compare BGE-M3 cosine distances for synthetic Portuguese text and ask Qwen for a known number. A smaller distance indicates a closer match. These probes do not measure RAG accuracy. CI runs deterministic tests without downloading models. Windows may skip the symlink test when link creation is restricted.
+Tests cover the database, Markdown splitting, model validation, rollback, vault selection and ranking. Database tests run inside transactions that roll back. Three opt-in checks compare BGE-M3 cosine distances, verify a real search against a Python calculation and ask Qwen for a known number. CI runs deterministic tests without downloading models. Windows may skip the symlink test when link creation is restricted.
 
 If a check fails, use `docker compose ps` to confirm database health and `ollama list` to check both model tags. For a database authentication failure, check the original local credentials before making changes. No vault access or document ingestion is required.
 
@@ -75,3 +75,32 @@ Create `.local/obsidian.json` locally using an absolute vault directory and expl
 Run `python -m uv run --locked python -m docmind obsidian`. The CLI reads only the listed files and prints aggregate counts. Links inside text are never followed. Review selected bodies first, including code and comments. Relative paths, text and vectors persist in the local Docker database. Keep credentials and personal data out of the selection.
 
 Removing a path from a nonempty list and successfully syncing removes its database copy. Missing or empty selections abort. To remove **all** indexed Obsidian copies, use `python -m uv run --locked python -m docmind purge-obsidian --confirm`. This leaves source notes, configuration, sample guides and backups untouched. Running the Obsidian command again reimports the configured notes.
+
+## Stage 3 · Semantic search
+
+Run after indexing. Search returns passages from one source at a time. It uses local BGE-M3 and PostgreSQL without calling the answer generator.
+
+```powershell
+python -m uv run --locked python -m docmind search "Quantas chamadas posso fazer por minuto?" --top-k 3
+python -m uv run --locked python -m docmind search "Qual é o limite diário de chamadas?" --top-k 1
+python -m uv run --locked python -m docmind search "Qual é a previsão do tempo para amanhã?" --min-score 0.5
+python -m uv run --locked python -m docmind search --source obsidian
+```
+
+Omit the question to enter it interactively and keep it out of shell history. The terminal displays matching text and relative paths, so avoid sharing private output. The default source is `sample`. Obsidian requires a current selection and its own sync.
+
+### Read the ranking
+
+The query becomes a 1,024-dimensional vector. For each eligible passage, cosine similarity is the dot product divided by both vector lengths. For example, vectors (1, 0) and (3, 4) have a dot product of 3 and lengths 1 and 5. Similarity is 3 / 5 = 0.6. The pgvector operator `<=>` returns cosine distance, 1 − 0.6 = 0.4. Sorting by increasing distance puts the closest directions first. Equal distances use file path and chunk number.
+
+| Trial with the sample guides | First passage | Similarity | Interpretation |
+| --- | --- | ---: | --- |
+| Calls per minute | api-limits.md#0 | 0.7177 | The passage explicitly states 60 requests per minute. |
+| Daily limit | api-limits.md#0 | 0.6183 | Same topic, wrong time unit. No daily quota is documented. |
+| Weather forecast | authentication.md#1 | 0.3611 | An unrelated nearest neighbor. The example cutoff hides it. |
+
+Scores can vary with model and corpus versions. They measure direction, not the probability of a correct answer. `--top-k` accepts 1 to 20 and defaults to 5. `--min-score` accepts −1 to 1 and defaults to −1 to show the raw ranking. The example threshold is illustrative. Evaluate a cutoff on separate examples before using it to drive abstention.
+
+### Index checks
+
+Search rereads the selected files to verify checksums. Only active, currently selected paths from the requested source participate. If content, model digest or chunking version differs, sync that source again using `ingest` or `obsidian`. New files need indexing before they can appear. Empty results can mean an empty selection in the index or a restrictive minimum score. See [search.py](docmind/search.py) and [ranking tests](tests/test_search.py).

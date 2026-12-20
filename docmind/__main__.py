@@ -6,18 +6,50 @@ import psycopg
 from docmind.chunking import chunk_markdown
 from docmind.ingest import ROOT, connect, ingest, sample_files
 from docmind.obsidian import purge_notes, selected_notes
+from docmind.search import SearchError, search
+
+
+def print_hits(source, hits):
+    if not hits:
+        print("No matching passages. Check the index and minimum score.")
+    for rank, hit in enumerate(hits, 1):
+        text = (
+            f"{rank}. [{source}/{hit.path}#{hit.index}] {hit.heading}\n"
+            f"similarity={hit.similarity:.6f} distance={hit.distance:.6f}\n"
+            f"{hit.content}\n"
+        )
+        # Keep terminal control sequences in Markdown from affecting the display.
+        print("".join(c for c in text if c.isprintable() or c in "\n\t"))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Index local Markdown documentation")
-    parser.add_argument(
-        "command", choices=["preview", "ingest", "obsidian", "purge-obsidian"]
-    )
-    parser.add_argument(
+    parser = argparse.ArgumentParser(description="Index and search local Markdown")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("preview", help="Inspect sample passages")
+    commands.add_parser("ingest", help="Sync sample guides")
+    commands.add_parser("obsidian", help="Sync selected notes")
+    commands.add_parser("purge-obsidian").add_argument(
         "--confirm", action="store_true", help="Confirm removal of indexed notes"
     )
+    query = commands.add_parser(
+        "search", help="Rank local passages by cosine similarity"
+    )
+    query.add_argument(
+        "question", nargs="?", help="Omit to enter a question interactively"
+    )
+    query.add_argument("--source", choices=["sample", "obsidian"], default="sample")
+    query.add_argument("--top-k", type=int, default=5)
+    query.add_argument("--min-score", type=float, default=-1.0)
     args = parser.parse_args()
     try:
+        if args.command == "search":
+            question = (
+                args.question if args.question is not None else input("Question: ")
+            )
+            with connect() as db:
+                hits = search(db, question, args.source, args.top_k, args.min_score)
+            print_hits(args.source, hits)
+            return
         if args.command == "purge-obsidian":
             if not args.confirm:
                 parser.error("Use --confirm to remove all indexed Obsidian copies")
@@ -40,12 +72,14 @@ def main():
         with connect() as db:
             stats = ingest(db, source, files)
         print(source, " ".join(f"{key}={value}" for key, value in stats.items()))
+    except SearchError as error:
+        parser.exit(1, f"{error}\n")
+    except EOFError:
+        parser.exit(1, "Missing question.\n")
     except psycopg.Error:
         parser.exit(1, "Database error. Check Docker and local credentials.\n")
     except (OSError, HTTPException, ValueError, RuntimeError, KeyError, TypeError):
-        parser.exit(
-            1, "Indexing failed. Check Markdown inputs and local Ollama models.\n"
-        )
+        parser.exit(1, "Check selected Markdown files, local settings and Ollama.\n")
 
 
 if __name__ == "__main__":
