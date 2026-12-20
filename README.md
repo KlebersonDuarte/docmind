@@ -36,7 +36,7 @@ $env:DOCMIND_TEST_OLLAMA = "1"
 python -m uv run --locked python -m pytest -q -rs
 ```
 
-Tests cover the database, Markdown splitting, model validation, rollback, vault selection and ranking. Database tests run inside transactions that roll back. Three opt-in checks compare BGE-M3 cosine distances, verify a real search against a Python calculation and ask Qwen for a known number. CI runs deterministic tests without downloading models. Windows may skip the symlink test when link creation is restricted.
+Tests cover the database, Markdown splitting, model validation, rollback, vault selection, ranking and cited answers. Database tests run inside transactions that roll back. Five opt-in checks exercise real local embeddings, cosine search, generation, evidence updates, abstention and untrusted content. CI runs deterministic tests without downloading models. Windows may skip the symlink test when link creation is restricted.
 
 If a check fails, use `docker compose ps` to confirm database health and `ollama list` to check both model tags. For a database authentication failure, check the original local credentials before making changes. No vault access or document ingestion is required.
 
@@ -104,3 +104,29 @@ Scores can vary with model and corpus versions. They measure direction, not the 
 ### Index checks
 
 Search rereads the selected files to verify checksums. Only active, currently selected paths from the requested source participate. If content, model digest or chunking version differs, sync that source again using `ingest` or `obsidian`. New files need indexing before they can appear. Empty results can mean an empty selection in the index or a restrictive minimum score. See [search.py](docmind/search.py) and [ranking tests](tests/test_search.py).
+
+## Stage 4 · Cited answers
+
+Run the same question through search and generation to inspect the evidence before seeing the answer. Start Docker and Ollama and complete the sample sync first.
+
+```powershell
+python -m uv run --locked python -m docmind search "Quantas chamadas posso fazer por minuto?" --top-k 2
+python -m uv run --locked python -m docmind ask "Quantas chamadas posso fazer por minuto?"
+python -m uv run --locked python -m docmind ask "Qual é o limite diário de chamadas?"
+python -m uv run --locked python -m docmind ask --source obsidian
+```
+
+Expect a Portuguese answer citing the per-client quota in `sample/api-limits.md#0`. The daily question should produce an insufficient-evidence message without citations. The final command prompts for a question about previously selected notes. Files and quotes appear in the terminal. Omit sensitive questions from shell history and keep the output private.
+
+### How the evidence reaches the answer
+
+1. BGE-M3 embeds the question. The same exact search retrieves up to five chunks from one source, with no minimum score. A similar passage can still have the wrong unit.
+2. DocMind numbers the paragraphs within those results. It sends the question, excerpt IDs, headings and text to local Qwen2.5 7B Instruct. The model has no tools. A structured draft contains a short PT-BR answer and up to three IDs, or empty fields.
+3. Python checks the IDs, resolves the original paragraphs and rejects uncited numeric values and common time periods missing from the evidence. The file, zero-based chunk number, heading and quote come from retrieval. The model cannot choose a different file by inventing a path.
+4. A separate request asks the same Qwen model to check the entire question and draft against the selected quotes. Only explicit approval releases the answer. Missing evidence, rejected drafts or a negative review produce abstention. Connection errors and malformed or truncated model responses are reported separately.
+
+### Limits and reproducibility
+
+The second pass adds latency and can repeat the first pass's mistakes. Number and time checks are heuristics. They do not prove that a number describes the correct entity or that a source is accurate. A passage may contain misleading instructions. Inspect the quotes and never execute commands just because they appear in a result.
+
+The [live tests](tests/test_ollama.py) replace 60 with 42 in a temporary guide, sync the changed file, and verify the new answer and citation. The transaction rolls back and the original guide stays untouched. No training or model update occurs. [Deterministic tests](tests/test_answer.py) cover fabricated IDs, unsupported numbers, wrong time periods, empty results and model failures. See [answer.py](docmind/answer.py) for both prompts.
