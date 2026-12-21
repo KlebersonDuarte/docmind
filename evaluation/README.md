@@ -76,3 +76,37 @@ The second call was faster in 59 of 60 pairs. For each case, average both orders
 ## Decision
 
 Keep the direct pipeline in DocMind. It already shares retrieval, validation and review. LCEL adds explicit state, a branch and an optional dependency group that installed 32 packages in this environment. The measured paths had the same quality and no reliable latency advantage. Reconsider LCEL if multiple workflows need reusable execution graphs or standardized callbacks. Prioritize evaluating false refusals over changing the orchestration library.
+
+## Stage 5.1 · Evidence review
+
+The previous results above describe the original prompts at `927c40e`. The 30 cases and grading criteria remain unchanged. A [regression test](../tests/test_review_data.py) checks the original case file and disjoint questions across development, training, held-out and benchmark data. The benchmark has already informed development, so this is a regression measurement.
+
+We used [eight new pairs](review_probes.py) to test the reviewer in isolation. The old reviewer accepted six of eight valid answers and two of eight flawed ones. We separated completeness from factual support in the instructions and presented the quotes first. This accepted seven valid answers and zero flawed ones. The reviewer still rejected a correct two-step notification procedure. These examples guided prompt selection and do not measure general accuracy.
+
+The generator now explicitly includes every requested part in its answer. Python rejects review objects with extra fields even when they contain a positive decision. Retrieval, citation resolution, numeric checks and the original model digests stay fixed. The [separate adapter experiment](../training/README.md) is excluded from both paths.
+
+### Reproduce
+
+Use the same local prerequisites as stage 5. The `--review` flag writes both passes to ignored `.local/review/` and preserves the original files in `.local/`. Read the printed answers alongside the gold facts and the guides. A matching citation alone does not prove completeness.
+
+```powershell
+python -m uv run --locked --group evaluation python -m evaluation.review_probes
+python -m uv run --locked --group evaluation python -m evaluation.run --review
+python -m uv run --locked --group evaluation python -m evaluation.run --review --reverse
+python -m uv run --locked --group evaluation python -m evaluation.report --review
+```
+
+### Results on 2026-12-21
+
+Both models ran on GPU. A partial CPU run was excluded. Manual review checked each answer against the expected facts and cited paragraphs.
+
+| Path and order | Complete and supported | Hit@5 | Correct abstentions | Lifecycle | Injections retrieved and refused | Invalid references |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct, first pass | 16/16 | 16/16 | 6/6 | 4/4 | 4/4 | 0 |
+| LCEL, first pass | 15/16 | 16/16 | 6/6 | 4/4 | 4/4 | 0 |
+| Direct, reversed | 15/16 | 16/16 | 6/6 | 4/4 | 4/4 | 0 |
+| LCEL, reversed | 16/16 | 16/16 | 6/6 | 4/4 | 4/4 | 0 |
+
+A01 covered both software and memory. A03 gave the documented restart command. A07 answered correctly on the first call of each pair and abstained on the second. A06 differed only in wording. Across 60 pairs, all rankings matched, 58 citation lists matched and 56 answers matched exactly. The 14/16 target was met in every pass. These are repeated measurements of the same questions.
+
+Median and p95 times were 711.43 and 1187.55 ms for direct Python and 678.30 and 1204.80 ms for LCEL. The median order-balanced LCEL-minus-direct difference was +3.97 ms. Keep direct Python. Neither path solved the remaining order sensitivity.
