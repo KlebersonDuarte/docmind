@@ -1,10 +1,29 @@
 # DocMind
 
-Local retrieval-augmented question answering for software documentation in Brazilian Portuguese.
+DocMind answers questions about Markdown documentation in Brazilian Portuguese. It retrieves relevant passages with BGE-M3 and pgvector, then asks Qwen2.5 7B Instruct to draft and check a cited answer. Both models run locally through Ollama.
 
-The goal is to answer a question, show its supporting Markdown passages and abstain when evidence is insufficient. The first corpus contains five synthetic engineering guides. Personal notes require explicit selection and stay local.
+| Question about the fictional Lume API | Expected behavior |
+| --- | --- |
+| Quantas chamadas posso fazer por minuto? | Answer 60 per client and cite [the quota section](guides/api-limits.md#requisições-por-minuto). |
+| Qual é o limite diário de chamadas? | Abstain without citations. The guide only specifies a per-minute limit. |
 
-## Roadmap
+## Quick start
+
+From the repository root, use Python 3.12–3.14 with uv installed, Docker Compose v2 and a running Ollama server. The first setup downloads about 6 GB of models. The demo uses five synthetic guides and needs no personal files, cloud account or API key.
+
+```powershell
+python -m uv sync --locked
+python scripts/setup_secrets.py
+docker compose up -d --wait
+ollama pull bge-m3
+ollama pull qwen2.5:7b-instruct
+python -m uv run --locked python -m docmind ingest
+python -m uv run --locked python -m docmind ask "Quantas chamadas posso fazer por minuto?"
+```
+
+For a browser demo, follow the [Swagger UI walkthrough](#stage-6--local-api-and-swagger-ui). The HTTP service is unauthenticated and intended for one trusted computer. Keep it on loopback. [Obsidian](#selected-obsidian-notes) is opt-in. Keep notes, local settings, logs and model files out of commits, issue reports and screenshots.
+
+## Implementation guide
 
 1. Verify PostgreSQL with pgvector and both local Ollama models.
 2. Index Markdown sections and handle document changes.
@@ -15,17 +34,7 @@ The goal is to answer a question, show its supporting Markdown passages and abst
 
 ## Stage 1 · Local infrastructure
 
-Use Python 3.12–3.14 with uv, Docker Compose v2 and Ollama. The following PowerShell commands assume Docker and Ollama are running. If Ollama is offline, run `ollama serve` in another terminal on its default loopback address.
-
-```powershell
-python -m uv sync --locked
-python scripts/setup_secrets.py
-docker compose up -d --wait
-ollama pull bge-m3
-ollama pull qwen2.5:7b-instruct
-```
-
-The model downloads total about 6 GB. PostgreSQL listens on loopback port 55432. The first start of an empty volume applies [the schema](db/init.sql). Keep the generated files in `.local/` with that volume. The setup script preserves existing credentials. Regenerating them will not change passwords inside an initialized database.
+Use the [quick start](#quick-start) above. If Ollama is offline, run `ollama serve` in another terminal on its default loopback address. PostgreSQL listens on loopback port 55432. The first start of an empty volume applies [the schema](db/init.sql). Keep the generated files in `.local/` with that volume. The setup script preserves existing credentials. Regenerating them will not change passwords inside an initialized database.
 
 ### Verify
 
@@ -33,7 +42,7 @@ The model downloads total about 6 GB. PostgreSQL listens on loopback port 55432.
 python -m uv run --locked ruff check .
 python -m uv run --locked ruff format --check .
 $env:DOCMIND_TEST_OLLAMA = "1"
-python -m uv run --locked python -m pytest -q -rs
+python -m uv run --locked --group evaluation python -m pytest -q -rs
 ```
 
 Tests cover the database, Markdown splitting, model validation, rollback, vault selection, ranking, cited answers and the HTTP contract. Database tests run inside transactions that roll back. Six opt-in checks exercise real local embeddings, cosine search, generation, evidence updates, abstention, untrusted content and an API request after rebuilding the sample index. CI runs deterministic tests without downloading models. Windows may skip the symlink test when link creation is restricted.

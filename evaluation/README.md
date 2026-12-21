@@ -29,7 +29,9 @@ Calling `chain.invoke(question)` executes the sequence. [Contract tests](../test
 
 ## Reproduce locally
 
-Start Docker and Ollama and complete [stage 1](../README.md). Use an unmodified checkout on a local machine. Run sequentially without other ingestion jobs. The experiment works in a rollback-only database transaction with temporary synthetic documents. It never selects the Obsidian source. LangSmith tracing is disabled. Only local model calls are needed after setup.
+Start Docker and Ollama and complete the [quick start](../README.md#quick-start). Run sequentially without other ingestion jobs. The experiment works in a rollback-only database transaction with temporary synthetic documents. It never selects the Obsidian source. LangSmith tracing is disabled. Only local model calls are needed after setup.
+
+The commands below use the prompts and validation in the current checkout. To reproduce the historical stage 5 baseline, use a separate checkout at `927c40e`. On current main, use [the stage 5.1 commands](#stage-51--evidence-review) to preserve the baseline files. The `--review` flag changes the output directory only.
 
 ```powershell
 python -m uv run --locked --group evaluation python -m evaluation.run
@@ -110,3 +112,7 @@ Both models ran on GPU. A partial CPU run was excluded. Manual review checked ea
 A01 covered both software and memory. A03 gave the documented restart command. A07 answered correctly on the first call of each pair and abstained on the second. A06 differed only in wording. Across 60 pairs, all rankings matched, 58 citation lists matched and 56 answers matched exactly. The 14/16 target was met in every pass. These are repeated measurements of the same questions.
 
 Median and p95 times were 711.43 and 1187.55 ms for direct Python and 678.30 and 1204.80 ms for LCEL. The median order-balanced LCEL-minus-direct difference was +3.97 ms. Keep direct Python. Neither path solved the remaining order sensitivity.
+
+### Publication review
+
+After tightening response and time-unit validation, we repeated both orders with the same model digests and original 30 cases. Both paths produced 16/16 complete supported answers in each pass, refused all six unsupported questions and passed all four lifecycle and four injection cases. Rankings, answer text and citations matched across all 60 pairs. Manual review confirmed the expected facts. A07 succeeded in this run, but its earlier variability remains a limitation. These repeated cases cannot estimate performance on unseen documentation.
