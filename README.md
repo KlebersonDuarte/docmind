@@ -134,3 +134,9 @@ The [live tests](tests/test_ollama.py) replace 60 with 42 in a temporary guide, 
 ## Stage 5 · LangChain comparison
 
 Keep direct Python for the application. Two order-balanced runs over the same 30 synthetic cases found no quality improvement from changing orchestration. Both paths retrieved the expected passage in all 16 answerable cases and produced 13 complete supported answers, one short of the target. The [protocol and findings](evaluation/README.md) include reproduction commands, individual failure analysis and timing limits. LangChain Core is an optional evaluation dependency. The CLI and local models work without it.
+
+## Stage 5.1 · Evidence review
+
+The draft must cover every part of the question. The reviewer receives the evidence first and checks completeness and support separately. Only a single boolean approval field is accepted. On the [same 30 cases](evaluation/README.md#stage-51--evidence-review), each path produced 15 or 16 complete answers out of 16 per pass. The shared-quota question still triggered an occasional refusal. Unsupported questions and injected instructions were refused in both passes.
+
+A [separate QLoRA experiment](training/README.md) trained the Qwen reviewer on 40 synthetic examples. It scored 21/24 on held-out decisions both before and after training. The CLI continues to use the original Ollama weights.
