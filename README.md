@@ -11,7 +11,7 @@ The goal is to answer a question, show its supporting Markdown passages and abst
 3. Inspect exact cosine retrieval independently of generation.
 4. Generate answers and validate citations.
 5. Evaluate 30 cases and compare direct orchestration with LangChain.
-6. Expose the same question flow through local FastAPI and Swagger UI.
+6. [Ask through local FastAPI and Swagger UI](#stage-6--local-api-and-swagger-ui).
 
 ## Stage 1 · Local infrastructure
 
@@ -36,7 +36,7 @@ $env:DOCMIND_TEST_OLLAMA = "1"
 python -m uv run --locked python -m pytest -q -rs
 ```
 
-Tests cover the database, Markdown splitting, model validation, rollback, vault selection, ranking and cited answers. Database tests run inside transactions that roll back. Five opt-in checks exercise real local embeddings, cosine search, generation, evidence updates, abstention and untrusted content. CI runs deterministic tests without downloading models. Windows may skip the symlink test when link creation is restricted.
+Tests cover the database, Markdown splitting, model validation, rollback, vault selection, ranking, cited answers and the HTTP contract. Database tests run inside transactions that roll back. Six opt-in checks exercise real local embeddings, cosine search, generation, evidence updates, abstention, untrusted content and an API request after rebuilding the sample index. CI runs deterministic tests without downloading models. Windows may skip the symlink test when link creation is restricted.
 
 If a check fails, use `docker compose ps` to confirm database health and `ollama list` to check both model tags. For a database authentication failure, check the original local credentials before making changes. No vault access or document ingestion is required.
 
@@ -140,3 +140,48 @@ Keep direct Python for the application. Two order-balanced runs over the same 30
 The draft must cover every part of the question. The reviewer receives the evidence first and checks completeness and support separately. Only a single boolean approval field is accepted. On the [same 30 cases](evaluation/README.md#stage-51--evidence-review), each path produced 15 or 16 complete answers out of 16 per pass. The shared-quota question still triggered an occasional refusal. Unsupported questions and injected instructions were refused in both passes.
 
 A [separate QLoRA experiment](training/README.md) trained the Qwen reviewer on 40 synthetic examples. It scored 21/24 on held-out decisions both before and after training. The CLI continues to use the original Ollama weights.
+
+## Stage 6 · Local API and Swagger UI
+
+Start Docker and Ollama, then follow the stage 1 setup once. In the repository root, sync the guides and start the server in PowerShell.
+
+```powershell
+docker compose up -d --wait
+python -m uv run --locked python -m docmind ingest
+python -m uv run --locked python -m uvicorn docmind.api:app --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
+```
+
+Keep the terminal open. This is an unauthenticated, single-user service. Keep it on loopback. Other processes on the computer can query indexed sources while it runs. Press Ctrl+C in the server terminal to stop it.
+
+### Try it in Swagger UI
+
+1. Open [Swagger UI](http://127.0.0.1:8000/docs). Expand **POST /ask** and select **Try it out**.
+2. Keep the example question and `sample` source. Select **Execute**. Under **Server response**, look for 60 calls per minute, `abstained: false` and a quote from `api-limits.md` at index 0.
+3. Change the question to “Qual é o limite diário de chamadas?” and execute again. Expect HTTP 200 with `abstained: true` and an empty citation list.
+4. Set the question to a single space. Expect HTTP 422 before retrieval.
+
+FastAPI generates [OpenAPI](http://127.0.0.1:8000/openapi.json). The interactive page is Swagger UI, served locally with [fastapi-swagger](https://pypi.org/project/fastapi-swagger/). No external validator or CDN is required.
+
+### Repeat with curl
+
+Use PowerShell 7.3+ in another terminal with a version of curl that supports `--json`.
+
+```powershell
+curl.exe -sS --json '{"question":"Quantas chamadas posso fazer por minuto?"}' http://127.0.0.1:8000/ask
+curl.exe -sS --json '{"question":"Qual é o limite diário de chamadas?"}' http://127.0.0.1:8000/ask
+curl.exe -sS -i --json '{"question":" "}' http://127.0.0.1:8000/ask
+```
+
+### Contract
+
+The [HTTP handler](docmind/api.py) calls the CLI's `ask()` function. Send JSON with a question of 1–1000 characters after trimming. The optional source is `sample` by default. Use `obsidian` only after [syncing selected notes](#selected-obsidian-notes). Both the relative filename and the cited text appear in the response. Keep private questions out of shell history and use the interactive CLI for sensitive work. Only the CLI manages files and indexing.
+
+| HTTP status | Meaning |
+| --- | --- |
+| 200 | Cited answer or explicit abstention. Check `abstained` before reading `citations`. |
+| 409 | Index mismatch. Sync the selected source in the CLI and retry. |
+| 422 | Invalid question, source, JSON or extra field. |
+| 502 | Invalid structured generation from Qwen. |
+| 503 | Check the local database, Ollama, selected files and local settings. |
+
+[API tests](tests/test_api.py) cover validation, safe errors, source selection, citations and local documentation. The [live suite](tests/test_ollama.py) rebuilds all 15 sample vectors and queries the HTTP interface inside a transaction that rolls back. Use the stage 1 verification commands. The API adds no database tables or model changes.
