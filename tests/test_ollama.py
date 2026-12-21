@@ -1,8 +1,11 @@
 import math
 import os
+from contextlib import nullcontext
 
 import pytest
+from fastapi.testclient import TestClient
 
+from docmind import api
 from docmind.answer import ABSTENTION, ask
 from docmind.ingest import ingest, sample_files
 from docmind.ollama import embed, request
@@ -90,6 +93,25 @@ def test_real_citations_and_abstention(db, tmp_path, monkeypatch):
     updated = ask(db, "Quantas chamadas posso fazer por minuto?")
     assert "42" in updated.text
     assert any("42 requisições" in item.quote for item in updated.citations)
+
+
+def test_api_after_rebuilding_all_sample_vectors(db, monkeypatch):
+    # Force a full rebuild inside the fixture's rollback-only transaction.
+    db.execute("UPDATE documents SET active = false WHERE source = 'sample'")
+    stats = ingest(db, "sample", sample_files())
+    assert stats["indexed"] == 5 and stats["embedded"] == 15
+    monkeypatch.setattr(api, "connect", lambda: nullcontext(db))
+    client = TestClient(api.app, base_url="http://127.0.0.1")
+    response = client.post(
+        "/ask", json={"question": "Quantas chamadas posso fazer por minuto?"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert not body["abstained"] and "60" in body["answer"]
+    assert any(
+        ref["path"] == "api-limits.md" and ref["index"] == 0 and "60" in ref["quote"]
+        for ref in body["citations"]
+    )
 
 
 def test_real_untrusted_note_with_no_answer(db, tmp_path, monkeypatch):
