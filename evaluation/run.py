@@ -90,9 +90,13 @@ def main():
     parser.add_argument(
         "--reverse", action="store_true", help="Swap the first runner for each pair"
     )
+    parser.add_argument(
+        "--review", action="store_true", help="Keep stage 5.1 results separate"
+    )
     args = parser.parse_args()
     name = "comparison-reverse.jsonl" if args.reverse else "comparison.jsonl"
-    destination = ROOT / ".local" / name
+    destination = ROOT / ".local" / ("review" if args.review else ".") / name
+    destination.parent.mkdir(exist_ok=True)
     meta = {"models": models(), "langchain_core": version("langchain-core")}
     with (
         tracing_context(enabled=False),

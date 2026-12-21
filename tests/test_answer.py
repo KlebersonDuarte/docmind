@@ -114,6 +114,12 @@ def test_only_explicit_approval_passes(model, supported):
     assert ask(None, QUESTION).text == ABSTENTION
 
 
+def test_review_with_conflicting_extra_fields_cannot_approve(model):
+    review = {"supported": True, "unsupported_claims": ["quota"]}
+    model[0].extend([completion(DRAFT), completion(review)])
+    assert ask(None, QUESTION) == answer.Answer(ABSTENTION, ())
+
+
 def test_no_hits_skips_generation(model, monkeypatch):
     monkeypatch.setattr(answer, "search", lambda *args: [])
     assert ask(None, QUESTION).text == ABSTENTION

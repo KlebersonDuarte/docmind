@@ -1,5 +1,6 @@
 """Summarize paired local runs. Read the answer text to judge factual support."""
 
+import argparse
 import json
 from math import ceil
 from statistics import median
@@ -81,7 +82,9 @@ def report_run(rows):
 
 
 def main():
-    folder = ROOT / ".local"
+    parser = argparse.ArgumentParser(description="Summarize a paired comparison")
+    parser.add_argument("--review", action="store_true", help="Read stage 5.1 results")
+    folder = ROOT / ".local" / ("review" if parser.parse_args().review else ".")
     meta, first = read_run(folder / "comparison.jsonl")
     other, second = read_run(folder / "comparison-reverse.jsonl")
     if meta != other or any(
