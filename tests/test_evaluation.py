@@ -54,11 +54,12 @@ def test_chain_preserves_inputs_and_review(monkeypatch, review):
     calls = []
 
     def retrieve(db, query):
-        assert query == question
+        assert query.strip() == question
         return [hit]
 
     def request(endpoint, **kwargs):
         calls.append((endpoint, kwargs))
+        assert json.loads(kwargs["messages"][1]["content"])["question"] == question
         if kwargs["format"] == answer.DRAFT_SCHEMA:
             data = (
                 {"ids": [1], "answer": "A porta é 8080."}
@@ -71,11 +72,11 @@ def test_chain_preserves_inputs_and_review(monkeypatch, review):
 
     monkeypatch.setattr(pipelines, "search", retrieve)
     monkeypatch.setattr(answer.ollama, "request", request)
-    direct = pipelines.direct(None, question)
+    direct = pipelines.direct(None, f" {question} ")
     direct_calls = calls.copy()
     calls.clear()
     with tracing_context(enabled=False):
-        chained = pipelines.build_chain(None).invoke(question)
+        chained = pipelines.build_chain(None).invoke(f" {question} ")
     assert direct == chained
     assert calls == direct_calls
     assert len(calls) == (1 if review is None else 2)

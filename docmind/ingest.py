@@ -20,7 +20,7 @@ def connect():
         dbname="docmind",
         user="docmind_app",
         password=(ROOT / ".local/app_password").read_text(encoding="ascii").strip(),
-        connect_timeout=5,
+        connect_timeout=15,
         autocommit=True,
     )
 

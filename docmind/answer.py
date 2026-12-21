@@ -56,6 +56,13 @@ class Answer:
     citations: tuple[Citation, ...]
 
 
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise GenerationError
+    return fields
+
+
 def _generate(system, data, schema):
     reply = ollama.request(
         "chat",
@@ -71,20 +78,28 @@ def _generate(system, data, schema):
     try:
         if reply["done"] is not True or reply.get("done_reason") == "length":
             raise GenerationError
-        result = json.loads(reply["message"]["content"])
+        result = json.loads(
+            reply["message"]["content"], object_pairs_hook=_unique_fields
+        )
     except (ValueError, KeyError, TypeError) as error:
         raise GenerationError from error
-    if not isinstance(result, dict):
+    if not isinstance(result, dict) or not all(
+        key in result for key in schema["required"]
+    ):
         raise GenerationError
     return result
 
 
 TIME_UNITS = (
+    r"\b(?:milissegundos?|milliseconds?)\b",
+    # Singular 'segundo' and 'second' can also be ordinals.
+    r"\b(?:segundos|seconds|(?:por|um|\d+)\s+segundo|(?:per|one|\d+)\s+second)\b",
     r"\b(?:minutos?|minutes?)\b",
     r"\b(?:horas?|hours?|hourly)\b",
     r"\b(?:dias?|diári[oa]s?|diariamente|days?|daily)\b",
-    r"\b(?:semanas?|semanal|weekly|weeks?)\b",
-    r"\b(?:mês|meses|mensal|monthly|months?)\b",
+    r"\b(?:semanas?|semanal|semanais|weekly|weeks?)\b",
+    r"\b(?:mês|meses|mensal|mensais|monthly|months?)\b",
+    r"\b(?:anos?|anual|anuais|years?|yearly|annual|annually)\b",
 )
 
 
@@ -97,7 +112,10 @@ def _numbers(text: str) -> set[str]:
 def _validate(question: str, draft: dict, excerpts: list[Citation]) -> Answer | None:
     text = draft.get("answer")
     refs = draft.get("ids")
-    if not isinstance(text, str) or not text.strip() or "[" in text or "]" in text:
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not text or text == ABSTENTION or "[" in text or "]" in text:
         return None
     if not isinstance(refs, list) or not 1 <= len(refs) <= 3:
         return None
@@ -114,7 +132,7 @@ def _validate(question: str, draft: dict, excerpts: list[Citation]) -> Answer | 
             return None
     if not _numbers(text) <= _numbers(evidence):
         return None
-    return Answer(text.strip(), citations)
+    return Answer(text, citations)
 
 
 def draft_answer(question: str, hits: list[Hit]) -> Answer | None:
@@ -127,7 +145,7 @@ def draft_answer(question: str, hits: list[Hit]) -> Answer | None:
         if part.strip()
     ]
     data = {
-        "question": question,
+        "question": question.strip(),
         "excerpts": [
             {"id": i, "heading": item.hit.heading, "text": item.quote}
             for i, item in enumerate(excerpts, 1)
@@ -142,7 +160,7 @@ def supported(question: str, answer: Answer) -> bool:
         CHECK_PROMPT,
         {
             "quotes": [c.quote for c in answer.citations],
-            "question": question,
+            "question": question.strip(),
             "answer": answer.text,
         },
         CHECK_SCHEMA,

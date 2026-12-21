@@ -32,12 +32,13 @@ def model_digest() -> str:
 
 def embed(texts: list[str]) -> list[list[float]]:
     vectors = request("embed", model=MODEL, input=texts, truncate=False)["embeddings"]
-    if len(vectors) != len(texts):
+    if not isinstance(vectors, list) or len(vectors) != len(texts):
         raise ValueError("Unexpected embedding count")
     for vector in vectors:
         if (
-            len(vector) != 1024
-            or not all(math.isfinite(x) for x in vector)
+            not isinstance(vector, list)
+            or len(vector) != 1024
+            or not all(type(x) in (int, float) and math.isfinite(x) for x in vector)
             or not any(vector)
         ):
             raise ValueError("Invalid BGE-M3 vector")

@@ -60,7 +60,10 @@ def test_model_swap_aborts_before_write(db, inputs, monkeypatch):
     assert snapshot(db, "sample") == before
 
 
-@pytest.mark.parametrize("vectors", [[], [[1]], [[0] * 1024], [[float("nan")] * 1024]])
+@pytest.mark.parametrize(
+    "vectors",
+    [[], [[1]], [[0] * 1024], [[float("nan")] * 1024], [[True] * 1024], [None]],
+)
 def test_invalid_embeddings(monkeypatch, vectors):
     monkeypatch.setattr(ollama, "request", lambda *a, **kw: {"embeddings": vectors})
     with pytest.raises(ValueError):
