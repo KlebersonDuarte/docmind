@@ -69,6 +69,26 @@ def test_no_partial_answer_when_review_is_unavailable(model):
         ask(None, QUESTION)
 
 
+def test_model_sees_the_same_trimmed_question_in_both_passes(model):
+    replies, calls = model
+    replies.extend([completion(DRAFT), completion({"supported": True})])
+    ask(None, f"  {QUESTION}\n")
+    assert all(
+        json.loads(call["messages"][1]["content"])["question"] == QUESTION
+        for call in calls
+    )
+
+
+def test_duplicate_review_keys_are_not_an_approval(model):
+    reply = {
+        "done": True,
+        "message": {"content": '{"supported":false,"supported":true}'},
+    }
+    model[0].extend([completion(DRAFT), reply])
+    with pytest.raises(GenerationError):
+        ask(None, QUESTION)
+
+
 @pytest.mark.parametrize(
     "draft",
     [
@@ -81,6 +101,8 @@ def test_no_partial_answer_when_review_is_unavailable(model):
         {**DRAFT, "answer": "São 600 requisições por minuto."},
         {**DRAFT, "answer": "São 60 requisições por dia."},
         {**DRAFT, "answer": "São 60 requisições por minuto [3]."},
+        {**DRAFT, "answer": ABSTENTION},
+        {**DRAFT, "answer": "São 60 requisições por segundo."},
     ],
 )
 def test_unverifiable_draft_is_discarded(model, draft):
@@ -98,6 +120,10 @@ def test_unverifiable_draft_is_discarded(model, draft):
         "Qual é o limite diário de chamadas?",
         "Qual é a cota por minuto e qual é o limite diário?",
         "How many requests per hour?",
+        "Quantas chamadas por segundo?",
+        "How many requests per second?",
+        "Qual é a cota anual?",
+        "Quantos milissegundos devo esperar?",
     ],
 )
 def test_period_mismatch_rejected_before_review(model, question):
@@ -105,6 +131,14 @@ def test_period_mismatch_rejected_before_review(model, question):
     replies.append(completion(DRAFT))
     assert ask(None, question).text == ABSTENTION
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "question", ["Qual é a cota segundo o guia?", "Is there a second quota per minute?"]
+)
+def test_ordinal_does_not_imply_a_time_unit(model, question):
+    model[0].extend([completion(DRAFT), completion({"supported": True})])
+    assert ask(None, question).text == DRAFT["answer"]
 
 
 @pytest.mark.parametrize("supported", [False, "true", 1, None])
@@ -132,6 +166,8 @@ def test_no_hits_skips_generation(model, monkeypatch):
         {"done": False},
         {**completion(DRAFT), "done_reason": "length"},
         {"done": True, "message": {"content": "not JSON"}},
+        completion({}),
+        completion({"answer": "Incomplete reply"}),
         completion([]),
     ],
 )
