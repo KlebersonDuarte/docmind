@@ -130,3 +130,7 @@ Expect a Portuguese answer citing the per-client quota in `sample/api-limits.md#
 The second pass adds latency and can repeat the first pass's mistakes. Number and time checks are heuristics. They do not prove that a number describes the correct entity or that a source is accurate. A passage may contain misleading instructions. Inspect the quotes and never execute commands just because they appear in a result.
 
 The [live tests](tests/test_ollama.py) replace 60 with 42 in a temporary guide, sync the changed file, and verify the new answer and citation. The transaction rolls back and the original guide stays untouched. No training or model update occurs. [Deterministic tests](tests/test_answer.py) cover fabricated IDs, unsupported numbers, wrong time periods, empty results and model failures. See [answer.py](docmind/answer.py) for both prompts.
+
+## Stage 5 · LangChain comparison
+
+Keep direct Python for the application. Two order-balanced runs over the same 30 synthetic cases found no quality improvement from changing orchestration. Both paths retrieved the expected passage in all 16 answerable cases and produced 13 complete supported answers, one short of the target. The [protocol and findings](evaluation/README.md) include reproduction commands, individual failure analysis and timing limits. LangChain Core is an optional evaluation dependency. The CLI and local models work without it.

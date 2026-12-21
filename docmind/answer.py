@@ -114,11 +114,9 @@ def _validate(question: str, draft: dict, excerpts: list[Citation]) -> Answer | 
     return Answer(text.strip(), citations)
 
 
-def ask(db, question: str, source: str = "sample") -> Answer:
-    hits = search(db, question, source)
-    abstain = Answer(ABSTENTION, ())
+def draft_answer(question: str, hits: list[Hit]) -> Answer | None:
     if not hits:
-        return abstain
+        return None
     excerpts = [
         Citation(hit, part)
         for hit in hits
@@ -133,10 +131,10 @@ def ask(db, question: str, source: str = "sample") -> Answer:
         ],
     }
     draft = _generate(DRAFT_PROMPT, data, DRAFT_SCHEMA)
-    answer = _validate(question, draft, excerpts)
-    if not answer:
-        return abstain
+    return _validate(question, draft, excerpts)
 
+
+def supported(question: str, answer: Answer) -> bool:
     check = _generate(
         CHECK_PROMPT,
         {
@@ -146,4 +144,15 @@ def ask(db, question: str, source: str = "sample") -> Answer:
         },
         CHECK_SCHEMA,
     )
-    return answer if check.get("supported") is True else abstain
+    return check.get("supported") is True
+
+
+def answer_from_hits(question: str, hits: list[Hit]) -> Answer:
+    answer = draft_answer(question, hits)
+    if answer and supported(question, answer):
+        return answer
+    return Answer(ABSTENTION, ())
+
+
+def ask(db, question: str, source: str = "sample") -> Answer:
+    return answer_from_hits(question, search(db, question, source))
