@@ -194,3 +194,7 @@ The [HTTP handler](docmind/api.py) calls the CLI's `ask()` function. Send JSON w
 | 503 | Check the local database, Ollama, selected files and local settings. |
 
 [API tests](tests/test_api.py) cover validation, safe errors, source selection, citations and local documentation. The [live suite](tests/test_ollama.py) rebuilds all 15 sample vectors and queries the HTTP interface inside a transaction that rolls back. Use the stage 1 verification commands. The API adds no database tables or model changes.
+
+## License
+
+The code is available under the [Apache License 2.0](LICENSE). You may use, change and share it, as long as you keep the license and the [credit to the author](NOTICE). The models that Ollama downloads, BGE-M3 and Qwen2.5, are not part of this repository and keep their own licenses.
